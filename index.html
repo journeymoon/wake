@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<title>一键开机</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;
+  background:#0e1116;color:#e6edf3;
+  font-family:system-ui,-apple-system,"HarmonyOS Sans","Noto Sans SC",sans-serif;
+  padding:26px 18px calc(26px + env(safe-area-inset-bottom))}
+h1{font-size:18px;font-weight:600;margin:6px 0 4px;color:#9fb3c8;letter-spacing:2px}
+#sub{font-size:12px;color:#5b6b7d;margin-bottom:26px}
+#btn{width:min(76vw,300px);height:min(76vw,300px);border-radius:50%;border:none;
+  background:radial-gradient(circle at 35% 28%,#ff7a6b,#c62828 72%);
+  color:#fff;font-size:32px;font-weight:700;letter-spacing:6px;text-indent:6px;
+  box-shadow:0 20px 44px rgba(198,40,40,.42),inset 0 -8px 20px rgba(0,0,0,.35);
+  transition:transform .08s,box-shadow .2s;touch-action:manipulation;cursor:pointer}
+#btn:active{transform:scale(.955);box-shadow:0 8px 20px rgba(198,40,40,.5)}
+#btn[disabled]{filter:saturate(.35) brightness(.75)}
+#hint{margin-top:18px;font-size:15px;color:#8fa3b8;min-height:24px;text-align:center;line-height:1.5}
+#log{margin-top:20px;width:100%;max-width:520px;font-size:12.5px;line-height:1.75;color:#93a5b8;
+  background:#141a21;border:1px solid #202a35;border-radius:14px;padding:12px 14px;
+  white-space:pre-wrap;max-height:40vh;overflow:auto}
+.ok{color:#4ade80}.err{color:#f87171}.dim{color:#5b6b7d}
+</style>
+</head>
+<body>
+<h1>台式机 · 一键开机</h1>
+<div id="sub">点击红色按钮即可发送唤醒指令</div>
+<button id="btn">开 机</button>
+<div id="hint">准备就绪</div>
+<div id="log" class="dim">等待操作…</div>
+<script>
+/* ==== 配置区：改口令时两边一起改 ==== */
+const TOPIC = "dsh-wake-7f3a92c4e18b0d65";
+const TOKEN = "dsh-7f3a";          // 必须与 ESP32 固件 COMMAND_TOKEN 一致
+const BASE  = "https://ntfy.sh/";
+/* =================================== */
+
+const btn  = document.getElementById('btn');
+const hint = document.getElementById('hint');
+const log  = document.getElementById('log');
+
+let busy = false;
+let lines = [];
+
+function render(){
+  log.innerHTML = lines.slice(0,40).map(l =>
+    '<span class="'+(l.cls||'dim')+'">'+l.at+'  '+l.text+'</span>').join('\n');
+  if(!lines.length) log.textContent = '等待操作…';
+}
+
+function add(text, cls){
+  lines.unshift({text, cls, at:new Date().toLocaleTimeString('zh-CN',{hour12:false})});
+  render();
+}
+
+async function sendWake(){
+  if(busy) return;
+  busy = true; btn.disabled = true;
+  const t0 = Math.floor(Date.now()/1000);
+  hint.textContent = '正在发送…';
+
+  try{
+    const url = BASE + TOPIC + '/publish?message=' +
+                encodeURIComponent('wake-' + TOKEN);
+    const r = await fetch(url, {cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    add('已发送唤醒指令 ✅','ok');
+    hint.textContent = '已发送，等待电脑上线…';
+    if(navigator.vibrate) navigator.vibrate(60);
+    watchPc(t0);
+  }catch(e){
+    add('发送失败：' + e.message,'err');
+    hint.innerHTML = '<span class="err">发送失败，检查手机网络</span>';
+  }finally{
+    busy = false; btn.disabled = false;
+  }
+}
+
+async function watchPc(t0){
+  for(let i=0;i<30;i++){                       // 最多等 90 秒（30 次 × 3 秒）
+    await new Promise(res => setTimeout(res,3000));
+    let msgs = [];
+    try{
+      const r = await fetch(BASE + TOPIC + '/json?poll=1&since=' + t0, {cache:'no-store'});
+      const body = await r.text();
+      msgs = body.split('\n').filter(Boolean).map(s => {
+        try{ return JSON.parse(s); }catch(e){ return null; }
+      }).filter(Boolean)
+        .filter(m => m.event === 'message' && m.message)
+        .map(m => m.message)
+        .filter(m => !m.startsWith('wake-'));   // 过滤掉自己发的命令
+    }catch(e){ continue; }
+
+    for(const m of msgs){
+      if(!lines.some(l => l.text.indexOf(m) >= 0)) add('ESP32：' + m, m.indexOf('online') >= 0 ? 'ok' : 'dim');
+    }
+    if(msgs.some(m => m.indexOf('pc online') >= 0)){
+      hint.innerHTML = '<span class="ok">电脑已上线 ✅ 可以用向日葵连了</span>';
+      return;
+    }
+    if(msgs.some(m => m.indexOf('pc still offline') >= 0)){
+      hint.innerHTML = '<span class="err">包已发出，但电脑没醒 ❌（检查 BIOS / 网口灯）</span>';
+      return;
+    }
+    hint.textContent = '已发送，等待电脑上线…';
+  }
+  hint.innerHTML = '<span class="err">等待超时，稍后可直接用向日葵试连</span>';
+}
+
+btn.addEventListener('click', sendWake);
+</script>
+</body>
+</html>
