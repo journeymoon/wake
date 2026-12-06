@@ -1,87 +1,93 @@
-# ESP32 WOL 中继固件
+# ESP32 固件烧录说明
 
-用一块 ESP32 代替"备用手机"做 7×24 的唤醒中继：手机上点一下 → ntfy.sh 收到口令 → ESP32 轮询到 → 向局域网发 WOL 魔术包 → 台式机从关机状态开机。
+这个目录是“手机一键开机”的最后一跳：ESP32 插在家里，轮询 ntfy 主题，看到口令就发 WOL 魔术包把台式机叫醒。
 
-主程序：[`esp32-wol-relay.ino`](esp32-wol-relay.ino)
-
-## 一、需要准备什么
+## 1. 需要什么
 
 ### 硬件
 
-| 东西 | 说明 | 参考价 |
-| --- | --- | --- |
-| ESP32 开发板 | ESP32-WROOM-32 或 32UE（DEVKIT V1 / NodeMCU-32S 均可） | ¥15–25 |
-| USB 数据线 | **必须能传数据**，很多线只能充电 | — |
-| 5V 电源 | USB 充电头或电脑 USB 口，长期插电常开 | — |
-| 天线 | 若是 32UE（外置天线版），**必须把 IPEX/U.FL 天线扣上**，否则信号极差 | — |
+| 东西 | 说明 |
+| --- | --- |
+| ESP32 开发板 | 推荐 `ESP32-WROOM-32`（或无外置天线需求的型号）。¥15–25 |
+| 5V 供电 | USB 充电头 + 能传数据的 USB 线（**只能充电的线烧不了固件**） |
+| Wi-Fi | **2.4GHz**。ESP32 不支持 5GHz，SSID 带 `-5G` 的连不上 |
 
-### 软件（Arduino IDE）
+> 如果买的是 `ESP32-WROOM-32UE`（外置天线版），板上有个 2mm 左右的 **IPEX/U.FL（MHF1）** 天线座，**必须把配套天线扣上去**，否则信号极差、频繁掉线。
 
-1. **Arduino IDE 2.x**（[官网下载](https://www.arduino.cc/en/software)）
-2. **ESP32 开发板支持包**：只需装这一个，其余库全部自带。
-   - `文件 → 首选项 → 附加开发板管理器网址` 填入：
-     ```
-     https://espressif.github.io/arduino-esp32/package_esp32_index.json
-     ```
-   - `工具 → 开发板 → 开发板管理器`，搜索 **esp32**，安装 **esp32 by Espressif Systems**（3.x 已验证可用，体积约 300MB，要等几分钟）
-3. **USB 串口驱动**（不少板子需要）：看板子上的串口芯片，装 **CP210x**（Silicon Labs）或 **CH340**（沁恒）驱动；设备管理器里出现 `COMx` 就说明正常。
+### 软件
 
-> ❗ **不需要装任何额外库**。`WiFi.h`、`WiFiUdp.h`、`HTTPClient.h`、`WiFiClientSecure.h` 都在 ESP32 core 里，Arduino IDE 里不用再去「库管理器」装东西。
+| 东西 | 说明 |
+| --- | --- |
+| Arduino IDE 2.x | `https://www.arduino.cc/en/software` |
+| ESP32 开发板核心 | 开发板管理器里搜 `esp32` 装 `esp32 by Espressif Systems`（2.x 或 3.x 都行） |
+| **额外的库** | **不需要**。固件只用 ESP32 自带的 `WiFi.h` / `WiFiClient.h` / `HTTPClient.h` |
 
-## 二、烧录步骤
-
-1. 用 Arduino IDE 打开 `esp32-wol-relay.ino`；
-2. **改「配置区」**（文件开头，必须改，否则唤醒不到你的电脑）：
-
-   | 常量 | 改成什么 | 怎么查 |
-   | --- | --- | --- |
-   | `WIFI_SSID` | 家里 **2.4GHz** Wi-Fi 名称 | 手机 Wi-Fi 列表；带 `-5G` 的不能用 |
-   | `WIFI_PASS` | Wi-Fi 密码 | — |
-   | `TARGET_MAC[6]` | 台式机**有线网卡** MAC | Windows `cmd` 执行 `ipconfig /all`，看「物理地址」，如 `10-FF-E0-C7-DA-EC` → `{0x10,0xFF,0xE0,0xC7,0xDA,0xEC}` |
-   | `TARGET_IP` | 台式机局域网 IP | `ipconfig` 里的「IPv4 地址」；建议在路由器里给它做**静态绑定/DHCP 保留** |
-   | `BROADCAST` | 本网段广播地址 | IP 前三段 + `.255`，如 `192.168.1.255` |
-
-3. `工具 → 开发板` 选 **ESP32 Dev Module**；`工具 → 端口` 选出现的 `COMx`；
-4. 点 **上传**（→ 按钮）。若卡在 `Connecting...`，**按住板上 BOOT 键**再点上传，看到 `Writing at 0x...` 后松手；
-5. 上传完成后打开 **串口监视器**，波特率 **115200**。
-
-### 正常启动应该看到
+首次安装 ESP32 核心要先加开发板管理器网址：
 
 ```
-=== ESP32 WOL relay boot ===
-[cfg] ssid=你的WiFi  pass_len=8
+https://espressif.github.io/arduino-esp32/package_esp32_index.json
+```
+
+路径：`文件 → 首选项 → 附加开发板管理器网址`。加完去 `工具 → 开发板 → 开发板管理器` 搜 `esp32` 安装（约 500MB，等它下完）。
+
+## 2. 改配置（就改文件顶部这几行）
+
+| 常量 | 填什么 |
+| --- | --- |
+| `WIFI_SSID` | 家里的 **2.4GHz** Wi-Fi 名 |
+| `WIFI_PASS` | 该 Wi-Fi 密码 |
+| `TARGET_MAC` | 台式机有线网卡的 MAC，形如 `{0x10,0xFF,0xE0,0xC7,0xDA,0xEC}` |
+| `TARGET_IP` | 台式机的内网 IP（仅用于“判断开机没有”） |
+| `BROADCAST` | 家里网段的广播地址，`192.168.1.x` 网段就是 `192.168.1.255` |
+| `TOPIC` | ntfy 主题名，要和 `index.html` 里的 `TOPIC` 一模一样 |
+| `COMMAND_TOKEN` | 唤醒口令，要和 `index.html` 里的 `TOKEN` 一样 |
+
+**网络要求：ESP32 只要连到和电脑同一个局域网就行**——同一个路由器、同一网段，ESP32 连 Wi-Fi、电脑插网线也算；不需要公网 IP、不需要端口映射。路由器若开了「无线客户端隔离 / AP 隔离」，广播包会被丢掉，务必关掉。
+
+怎么查台式机的 MAC 和内网 IP（Windows）：`Win+R` → `cmd` → `ipconfig /all`，找有线网卡那一段的「物理地址」和「IPv4 地址」。
+
+## 3. 烧录
+
+1. `工具 → 开发板` 选 **ESP32 Dev Module**
+2. `工具 → 端口` 选新出现的 `COMx`
+3. 点上传（→ 图标）。若一直卡在 `Connecting...`，**按住板子上的 BOOT 键**再点上传，出现 `Writing...` 后松手
+4. 上传完 `工具 → 串口监视器`，波特率 **115200**
+
+## 4. 正常长什么样
+
+```
+[cfg] ssid=YOUR_WIFI_SSID pass_len=8
+[wifi] begin
 ....
-[wifi] connected: ip=192.168.1.136 rssi=-65 ch=1
-[ack] esp32 boot, ip=192.168.1.136
-[temp] 48.3 C   rssi=-65 dBm     ← 每 60 秒一条
+[wifi] connected: ip=192.168.x.x rssi=-65 ch=1
+[ack] esp32 boot, ip=192.168.x.x
 ```
 
-然后在 `https://ntfy.sh/<TOPIC>` 里也能看到 `esp32 boot, ip=...` 这条回执。
+之后每 10 秒轮询一次 ntfy。在留言板发一条口令后，串口会打印：
 
-## 三、验证
+```
+[cmd] wake token ok, sending magic packets
+[sent] 12 packets
+[ack] esp32 sent 12 packets, pc online after 23s
+```
 
-1. **先别关机**，在浏览器打开 `https://ntfy.sh/<TOPIC>/publish?message=wake-<口令>`，串口应打印：
-   ```
-   [cmd] wake received
-   [wol] sent 12 packets
-   [ack] esp32 sent 12 packets, pc online after 3s (37s+)
-   ```
-2. 再**正常关机**，同样发一次，1 分钟内应看到 `pc online after Ns`，电脑风扇转起来。
+（`12` = 2 个广播地址 × 2 个端口 × 3 次重复，正常。）
 
-## 四、常见问题
+冷却提示：固件每 60 秒会打印一行 `[temp] … C rssi=…`，`50–65℃` 属正常。如果烫到无法持续触摸、或闻到焦味，立刻断电检查接线。
+
+## 5. 常见故障
 
 | 现象 | 原因 / 处理 |
 | --- | --- |
-| 串口一直 `[wifi] failed` 或 `status=6` | ① SSID 是 5GHz（ESP32 只支持 2.4GHz）② 密码错 ③ 路由器开了「无线客户端隔离/AP 隔离」 |
-| `assert failed: xQueueSemaphoreTake queue.c:1709` 反复重启 | 旧写法（`disableLoopWDT()` + 在 loop 里反复 `WiFi.begin()`）在 core 3.x 触发断言。本文件已修好；若你把 core 降到 2.0.17 也正常 |
-| `wifi:sta is connecting, cannot set config` | 上一轮连接还没结束就再次 `WiFi.begin()`。本文件用 20 秒闸门 + `WL_IDLE_STATUS` 保护，不要改成每轮都调 |
-| 上传报 `Failed to connect to ESP32` | 按住 BOOT 键再上传；换一根**能传数据**的线；换 USB 口 |
-| 设备管理器里没有 COM 口 | 缺 CP210x / CH340 驱动 |
-| 能发魔术包但电脑不醒 | **最后一跳**问题：BIOS 里 `Wake on LAN = Enabled`、`ErP = Disabled`；关机后网口灯要亮；MAC/IP 是否改对；换了网卡/主板要重改 |
-| 芯片发烫 | 属正常（Wi-Fi 峰值电流 200mA+，LDO 发热）。本文件已把轮询降到 10 秒、发射功率降到 11dBm、开启 modem sleep。手能一直按住就不算过热 |
+| `[cfg] ssid=` 后面的名字带 `-5G` | 连到 5GHz 网络了，ESP32 不支持，改填 2.4G 的 SSID |
+| `[wifi] failed, retry later` 一直循环 | 密码错、SSID 错、或路由器开了 MAC 过滤 |
+| 连上了但发不出包 | `BROADCAST` 填错网段，或路由器开了 AP 隔离 |
+| 包发了，电脑没醒 | BIOS 的 `Wake on LAN` 关着 / `ErP` 开着 / 关机时拔了插排 / 换了网卡导致 `TARGET_MAC` 不对 |
+| 上传时 `Connecting...` 卡死 | 按住 BOOT 键再上传 |
+| 偶发重启、乱码 | 供电不足。换 5V/1A 以上充电头，别用电脑 USB 口 |
 
-## 五、安全提示
+## 6. 安全
 
-- 固件里的 `TOPIC` 和 `COMMAND_TOKEN` 是**唯一凭据**：知道这两样的人可以摇醒你的电脑（但无法据此登录系统）。建议换成自己随机生成的串，并在手机按钮页里同步修改。
-- 本仓库公开，若你把真实口令写进来了，等于公开。
-- 换成更长的 `COMMAND_TOKEN` 后，手机端 `index.html` 的 `TOKEN` 也要一起改。
+- 仓库里的固件只含占位符，**不要把自己的 Wi-Fi 密码提交到公开仓库**；
+- ntfy.sh 是公共实例、没有认证，所以真正保护的是 `COMMAND_TOKEN`（口令）。口令泄了最多是别人能摇醒你的电脑（无法登录）；
+- 想更稳：把口令换成随机长串，`index.html` 和固件两处同步改，重新烧录。
