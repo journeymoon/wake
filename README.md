@@ -1,8 +1,15 @@
 # wake
 
-手机一键唤醒家里台式机的按钮页。
+手机一键唤醒家里台式机的按钮页 + ESP32 固件源码。
 
 原理：页面往 ntfy.sh 的一个主题发一条口令消息 → 家里的 ESP32 每 10 秒轮询一次，看到口令后向局域网广播 WOL 魔术包 → 台式机从关机状态上电开机。不依赖公网 IP、不需要内网穿透、不需要备用手机常驻。
+
+## 两个部分
+
+| 目录 | 内容 |
+| --- | --- |
+| `/index.html` | 手机上的按钮页（GitHub Pages 托管） |
+| `/esp32/` | ESP32 烧录用固件 `.ino` + 用 Arduino IDE 烧录的完整说明 |
 
 ## 用法
 
@@ -27,15 +34,11 @@ https://journeymoon.github.io/wake/
 4. 点 **Save**，等 1–3 分钟
 5. 访问 `https://journeymoon.github.io/wake/`
 
-## 为什么不要用 jsDelivr 打开这个页面
+## 烧录 ESP32 固件
 
-`https://cdn.jsdelivr.net/gh/journeymoon/wake@main/index.html` 会以 **`Content-Type: text/plain`** 返回（jsDelivr 为防止被拿来托管钓鱼页，对 `.html` 一律当纯文本），浏览器不会渲染，只会显示一屏源码。该地址只适合查看/下载源码，不能当网页用。
+见 [`esp32/README.md`](esp32/README.md)。要点：Arduino IDE 2.x + ESP32 core（开发板管理器网址 `https://espressif.github.io/arduino-esp32/package_esp32_index.json`），**不需要装任何额外库**，开发板选 `ESP32 Dev Module`，改好配置区后用 115200 波特率串口验证。
 
-备选（会返回 `text/html`，但线路速度不稳定）：
-
-```
-https://raw.githack.com/journeymoon/wake/main/index.html
-```
+> 仓库里的 `.ino` 只含占位符（`YOUR_WIFI_SSID` 等），**不会包含任何真实的 Wi-Fi 账号密码**。
 
 ## 配置
 
